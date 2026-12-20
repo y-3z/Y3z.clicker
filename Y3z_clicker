@@ -1,0 +1,1415 @@
+--[[
+    ═══════════════════════════════════════════════════════════════════
+     ██╗   ██╗██████╗ ███████╗    CLASSIC EDITION v15 (ARABIC)
+     ╚██╗ ██╔╝╚════██╗╚════██║
+      ╚████╔╝  █████╔╝    ██╔╝
+       ╚██╔╝  ╚═══██╗    ██║
+        ██║   ██████╔╝   ██║
+        ╚═╝   ╚═════╝    ╚═╝
+     y3z أوتو كلكر • نسخة عربية v15
+     • مربعان يعملان معاً بدون تعارض (Heartbeat مشترك)
+     • بدون أي "تنظيف" تلقائي — يعملان حتى الإطفاء اليدوي
+     • حد 150 CPS | حماية من الباند | تصميم محسّن
+    ═══════════════════════════════════════════════════════════════════
+--]]
+
+-- ═══════════ تنظيف ═══════════
+for _, name in ipairs({"y3zAutoClicker", "y3zFollower", "y3zAntiBan"}) do
+    local old = game.CoreGui:FindFirstChild(name)
+    if old then old:Destroy() end
+end
+
+local Players             = game:GetService("Players")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local UserInputService    = game:GetService("UserInputService")
+local TweenService        = game:GetService("TweenService")
+local RunService          = game:GetService("RunService")
+local CoreGui             = game:GetService("CoreGui")
+
+local Mouse = Players.LocalPlayer:GetMouse()
+
+-- ═══════════ الخطوط ═══════════
+local ARABIC_FONT = Enum.Font.SourceSansSemibold
+pcall(function()
+    local ok, f = pcall(function() return Enum.Font.Tajawal end)
+    if ok and f then ARABIC_FONT = f end
+end)
+
+-- ═══════════ الألوان ═══════════
+local TEXT        = Color3.fromRGB(235, 235, 240)
+local TEXT_DIM    = Color3.fromRGB(140, 140, 155)
+local TEXT_WHITE  = Color3.fromRGB(248, 248, 250)
+local BG_TOP      = Color3.fromRGB(30, 30, 38)
+local BG_MID      = Color3.fromRGB(20, 20, 26)
+local BG_BOTTOM   = Color3.fromRGB(11, 11, 15)
+local PANEL       = Color3.fromRGB(38, 38, 48)
+local PANEL_HOVER = Color3.fromRGB(58, 58, 72)
+local PANEL_OFF   = Color3.fromRGB(22, 22, 28)
+local STROKE_COL  = Color3.fromRGB(240, 240, 250)
+local ACCENT      = Color3.fromRGB(90, 168, 255)
+local ACCENT_DARK = Color3.fromRGB(45, 110, 200)
+local RED_OFF      = Color3.fromRGB(195, 45, 45)
+local RED_STROKE   = Color3.fromRGB(255, 105, 105)
+local GREEN_ON     = Color3.fromRGB(35, 180, 90)
+local GREEN_STROKE = Color3.fromRGB(120, 250, 170)
+
+-- ═══════════ الثوابت ═══════════
+local MAX_CPS          = 150
+local MIN_CPS          = 1
+local MAX_BOXES        = 2
+local MIN_BOXES        = 1
+local DEFAULT_CPS      = 10
+local BOX_SIZE         = 58
+local ANTI_BAN_DURATION = 90
+local MAX_DT           = 0.05
+local MAX_PER_FRAME    = 8
+local GLOBAL_CLICK_LIMIT = 2000
+
+local DEFAULT_POS = UDim2.new(0.5, -155, 0.5, -115)
+local BOX1_POS    = UDim2.new(1, -78, 0.5, -62)
+local BOX2_POS    = UDim2.new(1, -78, 0.5, 4)
+
+-- ═══════════ الحالة ═══════════
+local CPS         = DEFAULT_CPS
+local boxes       = {}
+local autoClickInProgress = false
+local lastAutoClickTime   = 0
+local antiBanActive  = false
+local antiBanEndTime = 0
+local globalConn     = nil
+
+local clickWindowStart = 0
+local clickWindowCount = 0
+
+-- ═══════════ حاوية المربعات ═══════════
+local FollowerGui = Instance.new("ScreenGui")
+FollowerGui.Name           = "y3zFollower"
+FollowerGui.ResetOnSpawn   = false
+FollowerGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+FollowerGui.DisplayOrder   = 9998
+FollowerGui.IgnoreGuiInset = true
+FollowerGui.Parent         = CoreGui
+
+-- ═══════════ تنبيه تحريك المربع ═══════════
+local WarningFrame = Instance.new("Frame")
+WarningFrame.Name                   = "WarningFrame"
+WarningFrame.Size                   = UDim2.new(0, 300, 0, 50)
+WarningFrame.BackgroundColor3       = Color3.fromRGB(35, 12, 12)
+WarningFrame.BackgroundTransparency = 1
+WarningFrame.BorderSizePixel        = 0
+WarningFrame.Visible                = false
+WarningFrame.ZIndex                 = 20
+WarningFrame.Active                 = false
+WarningFrame.Parent                 = FollowerGui
+
+local WarnCorner = Instance.new("UICorner")
+WarnCorner.CornerRadius = UDim.new(0, 14)
+WarnCorner.Parent       = WarningFrame
+
+local WarnStroke = Instance.new("UIStroke")
+WarnStroke.Color        = Color3.fromRGB(255, 80, 80)
+WarnStroke.Thickness    = 2
+WarnStroke.Transparency = 1
+WarnStroke.Parent       = WarningFrame
+
+local WarnLabel = Instance.new("TextLabel")
+WarnLabel.Size                   = UDim2.new(1, -20, 1, -10)
+WarnLabel.Position               = UDim2.new(0, 10, 0, 5)
+WarnLabel.BackgroundTransparency = 1
+WarnLabel.Text                   = "⚠️ ما يمديك تحرك المربع إلا إذا طفيت الأوتو كلكر"
+WarnLabel.TextColor3             = Color3.fromRGB(255, 220, 220)
+WarnLabel.TextTransparency       = 1
+WarnLabel.TextSize               = 14
+WarnLabel.TextWrapped            = true
+WarnLabel.Font                   = ARABIC_FONT
+WarnLabel.TextXAlignment         = Enum.TextXAlignment.Center
+WarnLabel.Active                 = false
+WarnLabel.Parent                 = WarningFrame
+
+local warnToken = 0
+local warnTweens = {}
+
+local function cancelWarnTweens()
+    for _, tw in ipairs(warnTweens) do pcall(function() tw:Cancel() end) end
+    warnTweens = {}
+end
+
+local function playWarnTween(tw)
+    table.insert(warnTweens, tw)
+    tw:Play()
+end
+
+local function showWarning(box)
+    if not box or not box.frame or not box.frame.Parent then return end
+    warnToken = warnToken + 1
+    local myToken = warnToken
+    cancelWarnTweens()
+
+    local vp = Vector2.new(1920, 1080)
+    pcall(function()
+        if workspace.CurrentCamera then
+            vp = workspace.CurrentCamera.ViewportSize
+        end
+    end)
+
+    local absPos  = box.frame.AbsolutePosition
+    local absSize = box.frame.AbsoluteSize
+    local bx = math.clamp(absPos.X + absSize.X / 2 - 150, 8, math.max(8, vp.X - 308))
+    local by = math.max(8, absPos.Y - 66)
+
+    WarningFrame.Visible = true
+    WarningFrame.Size = UDim2.new(0, 150, 0, 26)
+    WarningFrame.Position = UDim2.fromOffset(bx, by + 14)
+    WarningFrame.BackgroundTransparency = 1
+    WarnStroke.Transparency = 1
+    WarnLabel.TextTransparency = 1
+
+    playWarnTween(TweenService:Create(WarningFrame,
+        TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            Size = UDim2.new(0, 300, 0, 50),
+            Position = UDim2.fromOffset(bx, by - 4),
+            BackgroundTransparency = 0.05
+        }))
+    playWarnTween(TweenService:Create(WarnStroke, TweenInfo.new(0.25), {Transparency = 0}))
+    playWarnTween(TweenService:Create(WarnLabel, TweenInfo.new(0.25), {TextTransparency = 0}))
+
+    task.delay(0.28, function()
+        if warnToken ~= myToken then return end
+        playWarnTween(TweenService:Create(WarnStroke,
+            TweenInfo.new(0.14, Enum.EasingStyle.Sine, Enum.EasingDirection.Yoyo, 2, false),
+            {Transparency = 0.55}))
+        task.spawn(function()
+            local base = UDim2.fromOffset(bx, by - 4)
+            for _, ox in ipairs({-5, 5, -4, 4, -2, 2, 0}) do
+                if warnToken ~= myToken or not WarningFrame.Visible then return end
+                WarningFrame.Position = UDim2.new(base.X.Scale, base.X.Offset + ox, base.Y.Scale, base.Y.Offset)
+                task.wait(0.035)
+            end
+            if warnToken == myToken then WarningFrame.Position = base end
+        end)
+    end)
+
+    task.delay(1.6, function()
+        if warnToken ~= myToken then return end
+        playWarnTween(TweenService:Create(WarningFrame,
+            TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+                Position = UDim2.fromOffset(bx, by - 26),
+                BackgroundTransparency = 1
+            }))
+        playWarnTween(TweenService:Create(WarnStroke, TweenInfo.new(0.4), {Transparency = 1}))
+        playWarnTween(TweenService:Create(WarnLabel, TweenInfo.new(0.4), {TextTransparency = 1}))
+        task.delay(0.45, function()
+            if warnToken == myToken then WarningFrame.Visible = false end
+        end)
+    end)
+end
+
+-- ═══════════ واجهة الحماية من الباند ═══════════
+local AntiBanGui = Instance.new("ScreenGui")
+AntiBanGui.Name           = "y3zAntiBan"
+AntiBanGui.ResetOnSpawn   = false
+AntiBanGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+AntiBanGui.DisplayOrder   = 10000
+AntiBanGui.IgnoreGuiInset = true
+AntiBanGui.Parent         = CoreGui
+
+local AntiBanOverlay = Instance.new("Frame")
+AntiBanOverlay.Size                   = UDim2.new(1, 0, 1, 0)
+AntiBanOverlay.BackgroundColor3       = Color3.fromRGB(0, 0, 0)
+AntiBanOverlay.BackgroundTransparency = 0.5
+AntiBanOverlay.BorderSizePixel        = 0
+AntiBanOverlay.Active                 = false
+AntiBanOverlay.Visible                = false
+AntiBanOverlay.Parent                 = AntiBanGui
+
+local AntiBanFrame = Instance.new("Frame")
+AntiBanFrame.Size                   = UDim2.new(0, 400, 0, 180)
+AntiBanFrame.Position               = UDim2.new(0.5, -200, 0.5, -90)
+AntiBanFrame.BackgroundColor3       = Color3.fromRGB(32, 10, 12)
+AntiBanFrame.BorderSizePixel        = 0
+AntiBanFrame.Active                 = false
+AntiBanFrame.Visible                = false
+AntiBanFrame.Parent                 = AntiBanGui
+
+local AntiBanCorner = Instance.new("UICorner")
+AntiBanCorner.CornerRadius = UDim.new(0, 20)
+AntiBanCorner.Parent       = AntiBanFrame
+
+local AntiBanGradient = Instance.new("UIGradient")
+AntiBanGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(50, 15, 18)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 6, 8))
+})
+AntiBanGradient.Rotation = 90
+AntiBanGradient.Parent   = AntiBanFrame
+
+local AntiBanStroke = Instance.new("UIStroke")
+AntiBanStroke.Color        = Color3.fromRGB(255, 80, 80)
+AntiBanStroke.Thickness    = 3
+AntiBanStroke.Parent       = AntiBanFrame
+
+local AntiBanIcon = Instance.new("TextLabel")
+AntiBanIcon.Size                   = UDim2.new(1, 0, 0, 42)
+AntiBanIcon.Position               = UDim2.new(0, 0, 0, 10)
+AntiBanIcon.BackgroundTransparency = 1
+AntiBanIcon.Text                   = "⚠️"
+AntiBanIcon.TextSize               = 36
+AntiBanIcon.Font                   = Enum.Font.GothamBold
+AntiBanIcon.Active                 = false
+AntiBanIcon.Parent                 = AntiBanFrame
+
+local AntiBanTitle = Instance.new("TextLabel")
+AntiBanTitle.Size                   = UDim2.new(1, -20, 0, 26)
+AntiBanTitle.Position               = UDim2.new(0, 10, 0, 54)
+AntiBanTitle.BackgroundTransparency = 1
+AntiBanTitle.Text                   = "تحذير"
+AntiBanTitle.TextColor3             = Color3.fromRGB(255, 110, 110)
+AntiBanTitle.TextSize               = 22
+AntiBanTitle.Font                   = Enum.Font.GothamBold
+AntiBanTitle.Active                 = false
+AntiBanTitle.Parent                 = AntiBanFrame
+
+local AntiBanMessage = Instance.new("TextLabel")
+AntiBanMessage.Size                   = UDim2.new(1, -20, 0, 36)
+AntiBanMessage.Position               = UDim2.new(0, 10, 0, 84)
+AntiBanMessage.BackgroundTransparency = 1
+AntiBanMessage.Text                   = "أنت معرض الباند الآن!\nانتظر دقيقة أو دقيقتين"
+AntiBanMessage.TextColor3             = Color3.fromRGB(255, 225, 225)
+AntiBanMessage.TextSize               = 15
+AntiBanMessage.Font                   = ARABIC_FONT
+AntiBanMessage.TextWrapped            = true
+AntiBanMessage.Active                 = false
+AntiBanMessage.Parent                 = AntiBanFrame
+
+local AntiBanCountdown = Instance.new("TextLabel")
+AntiBanCountdown.Size                   = UDim2.new(1, -20, 0, 22)
+AntiBanCountdown.Position               = UDim2.new(0, 10, 1, -30)
+AntiBanCountdown.BackgroundTransparency = 1
+AntiBanCountdown.Text                   = ""
+AntiBanCountdown.TextColor3             = Color3.fromRGB(230, 200, 200)
+AntiBanCountdown.TextSize               = 13
+AntiBanCountdown.Font                   = ARABIC_FONT
+AntiBanCountdown.Active                 = false
+AntiBanCountdown.Parent                 = AntiBanFrame
+
+-- ═══════════ الواجهة الرئيسية ═══════════
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name           = "y3zAutoClicker"
+ScreenGui.ResetOnSpawn   = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.DisplayOrder   = 9999
+ScreenGui.Parent         = CoreGui
+
+local Shadow = Instance.new("Frame")
+Shadow.Name             = "Shadow"
+Shadow.Size             = UDim2.new(0, 320, 0, 240)
+Shadow.Position         = UDim2.new(0.5, -160, 0.5, -115)
+Shadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+Shadow.BackgroundTransparency = 0.6
+Shadow.BorderSizePixel  = 0
+Shadow.Active           = false
+Shadow.ZIndex           = -1
+Shadow.Parent           = ScreenGui
+
+local ShadowCorner = Instance.new("UICorner")
+ShadowCorner.CornerRadius = UDim.new(0, 22)
+ShadowCorner.Parent       = Shadow
+
+local Main = Instance.new("Frame")
+Main.Name             = "Main"
+Main.Size             = UDim2.new(0, 310, 0, 230)
+Main.Position         = DEFAULT_POS
+Main.BackgroundColor3 = BG_BOTTOM
+Main.BorderSizePixel  = 0
+Main.Active           = true
+Main.ClipsDescendants = false
+Main.Parent           = ScreenGui
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 18)
+MainCorner.Parent       = Main
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color        = STROKE_COL
+MainStroke.Thickness    = 1.5
+MainStroke.Transparency = 0.65
+MainStroke.Parent       = Main
+
+local MainGradient = Instance.new("UIGradient")
+MainGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, BG_TOP),
+    ColorSequenceKeypoint.new(0.5, BG_MID),
+    ColorSequenceKeypoint.new(1, BG_BOTTOM)
+})
+MainGradient.Rotation = 90
+MainGradient.Parent   = Main
+
+local AccentBar = Instance.new("Frame")
+AccentBar.Name             = "AccentBar"
+AccentBar.Size             = UDim2.new(1, -32, 0, 3)
+AccentBar.Position         = UDim2.new(0, 16, 0, 0)
+AccentBar.BackgroundColor3 = ACCENT
+AccentBar.BorderSizePixel  = 0
+AccentBar.Active           = false
+AccentBar.ZIndex           = 5
+AccentBar.Parent           = Main
+
+local AccentCorner = Instance.new("UICorner")
+AccentCorner.CornerRadius = UDim.new(1, 0)
+AccentCorner.Parent       = AccentBar
+
+local AccentGradient = Instance.new("UIGradient")
+AccentGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, ACCENT_DARK),
+    ColorSequenceKeypoint.new(0.5, ACCENT),
+    ColorSequenceKeypoint.new(1, ACCENT_DARK)
+})
+AccentGradient.Transparency = NumberSequence.new({
+    NumberSequenceKeypoint.new(0, 1),
+    NumberSequenceKeypoint.new(0.5, 0.1),
+    NumberSequenceKeypoint.new(1, 1)
+})
+AccentGradient.Parent = AccentBar
+
+-- زر التصغير
+local MinimizeBtn = Instance.new("TextButton")
+MinimizeBtn.Name             = "MinimizeBtn"
+MinimizeBtn.Size             = UDim2.new(0, 34, 0, 34)
+MinimizeBtn.Position         = UDim2.new(0, 14, 0, 14)
+MinimizeBtn.BackgroundColor3 = PANEL
+MinimizeBtn.BorderSizePixel  = 0
+MinimizeBtn.Text             = ""
+MinimizeBtn.AutoButtonColor  = false
+MinimizeBtn.Parent           = Main
+
+local MinBtnCorner = Instance.new("UICorner")
+MinBtnCorner.CornerRadius = UDim.new(0, 10)
+MinBtnCorner.Parent       = MinimizeBtn
+
+local MinBtnStroke = Instance.new("UIStroke")
+MinBtnStroke.Color        = STROKE_COL
+MinBtnStroke.Thickness    = 1.2
+MinBtnStroke.Transparency = 0.6
+MinBtnStroke.Parent       = MinimizeBtn
+
+local MinBtnIcon = Instance.new("TextLabel")
+MinBtnIcon.Size                   = UDim2.new(1, 0, 1, 0)
+MinBtnIcon.BackgroundTransparency = 1
+MinBtnIcon.Text                   = "×"
+MinBtnIcon.TextColor3             = TEXT
+MinBtnIcon.TextSize               = 22
+MinBtnIcon.Font                   = Enum.Font.GothamBold
+MinBtnIcon.Active                 = false
+MinBtnIcon.Parent                 = MinimizeBtn
+
+-- العنوان
+local Title = Instance.new("TextLabel")
+Title.Size                   = UDim2.new(0, 80, 0, 26)
+Title.Position               = UDim2.new(0, 56, 0, 8)
+Title.BackgroundTransparency = 1
+Title.Text                   = "y3z"
+Title.TextColor3             = TEXT_WHITE
+Title.TextSize               = 24
+Title.Font                   = Enum.Font.GothamBold
+Title.TextXAlignment         = Enum.TextXAlignment.Left
+Title.Active                 = false
+Title.Parent                 = Main
+
+local TitleBar = Instance.new("Frame")
+TitleBar.Size             = UDim2.new(0, 34, 0, 2)
+TitleBar.Position         = UDim2.new(0, 56, 0, 34)
+TitleBar.BackgroundColor3 = ACCENT
+TitleBar.BorderSizePixel  = 0
+TitleBar.Active           = false
+TitleBar.Parent           = Main
+
+local TitleBarCorner = Instance.new("UICorner")
+TitleBarCorner.CornerRadius = UDim.new(1, 0)
+TitleBarCorner.Parent       = TitleBar
+
+local Subtitle = Instance.new("TextLabel")
+Subtitle.Size                   = UDim2.new(0, 140, 0, 12)
+Subtitle.Position               = UDim2.new(0, 56, 0, 38)
+Subtitle.BackgroundTransparency = 1
+Subtitle.Text                   = "أوتو كلكر • مربعان"
+Subtitle.TextColor3             = TEXT_DIM
+Subtitle.TextSize               = 9
+Subtitle.Font                   = ARABIC_FONT
+Subtitle.TextXAlignment         = Enum.TextXAlignment.Left
+Subtitle.Active                 = false
+Subtitle.Parent                 = Main
+
+-- زر الإعادة
+local ResetBtn = Instance.new("TextButton")
+ResetBtn.Name             = "ResetBtn"
+ResetBtn.Size             = UDim2.new(0, 34, 0, 34)
+ResetBtn.Position         = UDim2.new(1, -48, 0, 14)
+ResetBtn.BackgroundColor3 = PANEL
+ResetBtn.BorderSizePixel  = 0
+ResetBtn.Text             = ""
+ResetBtn.AutoButtonColor  = false
+ResetBtn.Parent           = Main
+
+local ResetCorner = Instance.new("UICorner")
+ResetCorner.CornerRadius = UDim.new(0, 10)
+ResetCorner.Parent       = ResetBtn
+
+local ResetStroke = Instance.new("UIStroke")
+ResetStroke.Color        = STROKE_COL
+ResetStroke.Thickness    = 1.2
+ResetStroke.Transparency = 0.6
+ResetStroke.Parent       = ResetBtn
+
+local ResetIcon = Instance.new("TextLabel")
+ResetIcon.Size                   = UDim2.new(1, 0, 1, 0)
+ResetIcon.BackgroundTransparency = 1
+ResetIcon.Text                   = "↺"
+ResetIcon.TextColor3             = TEXT
+ResetIcon.TextSize               = 20
+ResetIcon.Font                   = Enum.Font.GothamBold
+ResetIcon.Active                 = false
+ResetIcon.Parent                 = ResetBtn
+
+-- زر الإضافة
+local AddBtn = Instance.new("TextButton")
+AddBtn.Name             = "AddBtn"
+AddBtn.Size             = UDim2.new(0, 137, 0, 34)
+AddBtn.Position         = UDim2.new(0, 12, 0, 64)
+AddBtn.BackgroundColor3 = PANEL
+AddBtn.BorderSizePixel  = 0
+AddBtn.Text             = "+ إضافة مربع"
+AddBtn.TextColor3       = TEXT
+AddBtn.TextSize         = 12
+AddBtn.Font             = ARABIC_FONT
+AddBtn.AutoButtonColor  = false
+AddBtn.Parent           = Main
+
+local AddCorner = Instance.new("UICorner")
+AddCorner.CornerRadius = UDim.new(0, 10)
+AddCorner.Parent       = AddBtn
+
+local AddStroke = Instance.new("UIStroke")
+AddStroke.Color        = STROKE_COL
+AddStroke.Thickness    = 1.2
+AddStroke.Transparency = 0.6
+AddStroke.Parent       = AddBtn
+
+-- زر الإزالة
+local RemoveBtn = Instance.new("TextButton")
+RemoveBtn.Name             = "RemoveBtn"
+RemoveBtn.Size             = UDim2.new(0, 137, 0, 34)
+RemoveBtn.Position         = UDim2.new(0, 161, 0, 64)
+RemoveBtn.BackgroundColor3 = PANEL
+RemoveBtn.BorderSizePixel  = 0
+RemoveBtn.Text             = "− إزالة"
+RemoveBtn.TextColor3       = TEXT
+RemoveBtn.TextSize         = 12
+RemoveBtn.Font             = ARABIC_FONT
+RemoveBtn.AutoButtonColor  = false
+RemoveBtn.Parent           = Main
+
+local RemoveCorner = Instance.new("UICorner")
+RemoveCorner.CornerRadius = UDim.new(0, 10)
+RemoveCorner.Parent       = RemoveBtn
+
+local RemoveStroke = Instance.new("UIStroke")
+RemoveStroke.Color        = STROKE_COL
+RemoveStroke.Thickness    = 1.2
+RemoveStroke.Transparency = 0.6
+RemoveStroke.Parent       = RemoveBtn
+
+-- أزرار التشغيل
+local ToggleButtons = {}
+local ToggleButtonStrokes = {}
+
+for i = 1, MAX_BOXES do
+    local col = (i - 1) % 2
+    local btn = Instance.new("TextButton")
+    btn.Name             = "Toggle" .. i
+    btn.Size             = UDim2.new(0, 137, 0, 44)
+    btn.Position         = UDim2.new(0, 12 + col * 149, 0, 106)
+    btn.BackgroundColor3 = PANEL
+    btn.BorderSizePixel  = 0
+    btn.Text             = "▶  تشغيل " .. i
+    btn.TextColor3       = TEXT
+    btn.TextSize         = 13
+    btn.Font             = ARABIC_FONT
+    btn.AutoButtonColor  = false
+    btn.Visible          = (i == 1)
+    btn.Parent           = Main
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 12)
+    corner.Parent       = btn
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color        = STROKE_COL
+    stroke.Thickness    = 1.2
+    stroke.Transparency = 0.6
+    stroke.Parent       = btn
+
+    ToggleButtons[i] = btn
+    ToggleButtonStrokes[i] = stroke
+end
+
+-- CPS
+local CPSLabel = Instance.new("TextLabel")
+CPSLabel.Size                   = UDim2.new(0, 50, 0, 20)
+CPSLabel.Position               = UDim2.new(0, 14, 0, 160)
+CPSLabel.BackgroundTransparency = 1
+CPSLabel.Text                   = "السرعة"
+CPSLabel.TextColor3             = TEXT_DIM
+CPSLabel.TextSize               = 11
+CPSLabel.Font                   = ARABIC_FONT
+CPSLabel.TextXAlignment         = Enum.TextXAlignment.Left
+CPSLabel.Active                 = false
+CPSLabel.Parent                 = Main
+
+local CPSInput = Instance.new("TextBox")
+CPSInput.Name              = "CPSInput"
+CPSInput.Size              = UDim2.new(0, 232, 0, 32)
+CPSInput.Position          = UDim2.new(0, 66, 0, 156)
+CPSInput.BackgroundColor3  = PANEL
+CPSInput.BorderSizePixel   = 0
+CPSInput.Text              = tostring(DEFAULT_CPS)
+CPSInput.TextColor3        = TEXT_WHITE
+CPSInput.PlaceholderText   = "من 1 إلى 150"
+CPSInput.PlaceholderColor3 = TEXT_DIM
+CPSInput.TextSize          = 14
+CPSInput.Font              = Enum.Font.GothamBold
+CPSInput.ClearTextOnFocus  = false
+CPSInput.Parent            = Main
+
+local CPSInputCorner = Instance.new("UICorner")
+CPSInputCorner.CornerRadius = UDim.new(0, 10)
+CPSInputCorner.Parent       = CPSInput
+
+local CPSInputStroke = Instance.new("UIStroke")
+CPSInputStroke.Color        = STROKE_COL
+CPSInputStroke.Thickness    = 1
+CPSInputStroke.Transparency = 0.75
+CPSInputStroke.Parent       = CPSInput
+
+-- الحالة
+local Status = Instance.new("TextLabel")
+Status.Size                   = UDim2.new(0, 286, 0, 20)
+Status.Position               = UDim2.new(0, 12, 1, -24)
+Status.BackgroundTransparency = 1
+Status.Text                   = "● متوقف"
+Status.TextColor3             = RED_STROKE
+Status.TextSize               = 11
+Status.Font                   = ARABIC_FONT
+Status.TextXAlignment         = Enum.TextXAlignment.Left
+Status.Active                 = false
+Status.Parent                 = Main
+
+-- أيقونة التصغير
+local MiniIcon = Instance.new("TextButton")
+MiniIcon.Name             = "MiniIcon"
+MiniIcon.Size             = UDim2.new(0, 40, 0, 40)
+MiniIcon.Position         = UDim2.new(0, 15, 0, 15)
+MiniIcon.BackgroundColor3 = BG_BOTTOM
+MiniIcon.BorderSizePixel  = 0
+MiniIcon.Text             = "y3z"
+MiniIcon.TextColor3       = TEXT_WHITE
+MiniIcon.TextSize         = 11
+MiniIcon.Font             = Enum.Font.GothamBold
+MiniIcon.Visible          = false
+MiniIcon.Parent           = ScreenGui
+
+local MiniIconCorner = Instance.new("UICorner")
+MiniIconCorner.CornerRadius = UDim.new(0, 10)
+MiniIconCorner.Parent       = MiniIcon
+
+local MiniIconStroke = Instance.new("UIStroke")
+MiniIconStroke.Color        = STROKE_COL
+MiniIconStroke.Thickness    = 1.2
+MiniIconStroke.Transparency = 0.5
+MiniIconStroke.Parent       = MiniIcon
+
+local MiniIndicator = Instance.new("Frame")
+MiniIndicator.Size             = UDim2.new(0, 8, 0, 8)
+MiniIndicator.Position         = UDim2.new(1, -8, 0, -2)
+MiniIndicator.BackgroundColor3 = GREEN_ON
+MiniIndicator.BorderSizePixel  = 0
+MiniIndicator.Active           = false
+MiniIndicator.Visible          = false
+MiniIndicator.Parent           = MiniIcon
+
+local MiniIndCorner = Instance.new("UICorner")
+MiniIndCorner.CornerRadius = UDim.new(0, 4)
+MiniIndCorner.Parent       = MiniIndicator
+
+-- ═══════════ سحب الواجهة ═══════════
+local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
+
+local function isOverButton(x, y)
+    if not Main.Visible then return false end
+    for _, btn in ipairs({AddBtn, RemoveBtn, MinimizeBtn, CPSInput, ResetBtn}) do
+        local p, s = btn.AbsolutePosition, btn.AbsoluteSize
+        if x >= p.X and x <= p.X + s.X and y >= p.Y and y <= p.Y + s.Y then
+            return true
+        end
+    end
+    for _, btn in ipairs(ToggleButtons) do
+        if btn.Visible then
+            local p, s = btn.AbsolutePosition, btn.AbsoluteSize
+            if x >= p.X and x <= p.X + s.X and y >= p.Y and y <= p.Y + s.Y then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+Main.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        if isOverButton(Mouse.X, Mouse.Y) then return end
+        dragging = true
+        dragStart = input.Position
+        startPos = Main.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+
+Main.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        local delta = input.Position - dragStart
+        Main.Position = UDim2.new(
+            startPos.X.Scale, startPos.X.Offset + delta.X,
+            startPos.Y.Scale, startPos.Y.Offset + delta.Y
+        )
+        Shadow.Position = Main.Position + UDim2.new(0, 0, 0, 5)
+    end
+end)
+
+-- ═══════════ وظائف مساعدة ═══════════
+local function isOverBlockedGuiAt(x, y)
+    local ok, guis = pcall(function() return UserInputService:GetGuiObjectsAtPosition(x, y) end)
+    if not ok or not guis then return false end
+    for _, gui in ipairs(guis) do
+        local skip = false
+        pcall(function()
+            if gui:IsDescendantOf(FollowerGui) then skip = true end
+        end)
+        if not skip then
+            pcall(function()
+                if gui:IsDescendantOf(AntiBanGui) then skip = true end
+            end)
+        end
+        if not skip then
+            local isVisible = true
+            pcall(function() isVisible = gui.Visible end)
+            if not isVisible then skip = true end
+        end
+        if not skip then
+            local ok2, inCore = pcall(function() return gui:IsDescendantOf(CoreGui) end)
+            if ok2 and inCore then return true end
+        end
+    end
+    return false
+end
+
+local function updateStatus()
+    if antiBanActive then
+        Status.Text = "● محظور مؤقتاً • حماية من الباند"
+        TweenService:Create(Status, TweenInfo.new(0.2), {TextColor3 = Color3.fromRGB(255, 130, 130)}):Play()
+        return
+    end
+
+    local runningCount = 0
+    local allPaused = true
+    for _, b in ipairs(boxes) do
+        if b.isRunning then
+            runningCount = runningCount + 1
+            if not b.paused then allPaused = false end
+        end
+    end
+
+    if runningCount == 0 then
+        Status.Text = "● متوقف"
+        TweenService:Create(Status, TweenInfo.new(0.2), {TextColor3 = RED_STROKE}):Play()
+    elseif allPaused then
+        Status.Text = string.format("● يعمل • %d مربع • متوقف فوق القائمة", runningCount)
+        TweenService:Create(Status, TweenInfo.new(0.2), {TextColor3 = TEXT_DIM}):Play()
+    else
+        Status.Text = string.format("● يعمل • %d مربع • %d نقرة/ث", runningCount, CPS)
+        TweenService:Create(Status, TweenInfo.new(0.2), {TextColor3 = GREEN_STROKE}):Play()
+    end
+end
+
+-- ═══════════ محرك النقر ═══════════
+local function consumeGlobalClick()
+    local now = os.clock()
+    if now - clickWindowStart >= 1 then
+        clickWindowStart = now
+        clickWindowCount = 0
+    end
+    if clickWindowCount >= GLOBAL_CLICK_LIMIT then
+        return false
+    end
+    clickWindowCount = clickWindowCount + 1
+    return true
+end
+
+local function performClick(tx, ty)
+    if type(tx) ~= "number" or type(ty) ~= "number" then return false end
+    if tx ~= tx or ty ~= ty then return false end
+    if tx < -10000 or tx > 10000 or ty < -10000 or ty > 10000 then return false end
+
+    if not consumeGlobalClick() then return false end
+
+    autoClickInProgress = true
+    lastAutoClickTime = os.clock()
+
+    pcall(function()
+        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, true,  game, 1)
+        VirtualInputManager:SendMouseButtonEvent(tx, ty, 0, false, game, 1)
+    end)
+
+    autoClickInProgress = false
+    return true
+end
+
+-- ═══════════ منع تشابك المربعات ═══════════
+local function getBoxAtPosition(excludeBox, absX, absY)
+    for _, other in ipairs(boxes) do
+        if other ~= excludeBox and other.frame and other.frame.Parent then
+            local op = other.frame.AbsolutePosition
+            local os = other.frame.AbsoluteSize
+            local pad = 6
+            if absX < op.X + os.X + pad and absX + BOX_SIZE + pad > op.X
+            and absY < op.Y + os.Y + pad and absY + BOX_SIZE + pad > op.Y then
+                return other
+            end
+        end
+    end
+    return nil
+end
+
+local function disconnectBoxConnections(box)
+    if not box then return end
+    if box.inputChangedConn then
+        pcall(function() box.inputChangedConn:Disconnect() end)
+        box.inputChangedConn = nil
+    end
+end
+
+-- ═══════════ إنشاء مربع ═══════════
+local function createBox(index)
+    local pos = (index == 1) and BOX1_POS or BOX2_POS
+
+    local frame = Instance.new("Frame")
+    frame.Name             = "y3zBox" .. index
+    frame.Size             = UDim2.new(0, BOX_SIZE, 0, BOX_SIZE)
+    frame.Position         = pos
+    frame.BackgroundColor3 = RED_OFF
+    frame.BorderSizePixel  = 0
+    frame.Active           = false
+    frame.Parent           = FollowerGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 14)
+    corner.Parent       = frame
+
+    local boxGradient = Instance.new("UIGradient")
+    boxGradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
+        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(220, 220, 220)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(160, 160, 160))
+    })
+    boxGradient.Transparency = NumberSequence.new({
+        NumberSequenceKeypoint.new(0, 0.88),
+        NumberSequenceKeypoint.new(0.5, 0.98),
+        NumberSequenceKeypoint.new(1, 0.85)
+    })
+    boxGradient.Rotation = 90
+    boxGradient.Parent   = frame
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color        = RED_STROKE
+    stroke.Thickness    = 2
+    stroke.Transparency = 0.15
+    stroke.Parent       = frame
+
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size                   = UDim2.new(1, 0, 1, 0)
+    textLabel.BackgroundTransparency = 1
+    textLabel.Text                   = "y3z"
+    textLabel.TextColor3             = TEXT_WHITE
+    textLabel.TextSize               = 17
+    textLabel.Font                   = Enum.Font.GothamBold
+    textLabel.Active                 = false
+    textLabel.Parent                 = frame
+
+    local dot = Instance.new("Frame")
+    dot.Size                   = UDim2.new(0, 5, 0, 5)
+    dot.Position               = UDim2.new(0.5, -2.5, 0.5, -2.5)
+    dot.BackgroundColor3       = TEXT_WHITE
+    dot.BackgroundTransparency = 0.5
+    dot.BorderSizePixel        = 0
+    dot.Active                 = false
+    dot.ZIndex                 = 3
+    dot.Parent                 = frame
+
+    local dotCorner = Instance.new("UICorner")
+    dotCorner.CornerRadius = UDim.new(1, 0)
+    dotCorner.Parent       = dot
+
+    local ring = Instance.new("Frame")
+    ring.Size                   = UDim2.new(0, BOX_SIZE, 0, BOX_SIZE)
+    ring.BackgroundTransparency = 1
+    ring.BorderSizePixel        = 0
+    ring.Active                 = false
+    ring.Visible                = false
+    ring.ZIndex                 = 1
+    ring.Parent                 = frame
+
+    local ringCorner = Instance.new("UICorner")
+    ringCorner.CornerRadius = UDim.new(0, 14)
+    ringCorner.Parent       = ring
+
+    local ringStroke = Instance.new("UIStroke")
+    ringStroke.Color        = GREEN_STROKE
+    ringStroke.Thickness    = 2
+    ringStroke.Transparency = 0.2
+    ringStroke.Parent       = ring
+
+    local box = {
+        frame = frame, stroke = stroke, dot = dot, textLabel = textLabel,
+        pulseRing = ring, pulseStroke = ringStroke, boxGradient = boxGradient,
+        isRunning = false, paused = false,
+        dragging = false, dragInput = nil, dragStart = nil,
+        startPos = nil, startAbsPos = nil,
+        inputChangedConn = nil,
+        acc = 0, index = index,
+    }
+
+    frame.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            if box.isRunning then
+                if input.UserInputType == Enum.UserInputType.Touch then
+                    showWarning(box)
+                elseif not autoClickInProgress and (os.clock() - lastAutoClickTime > 0.05) then
+                    showWarning(box)
+                end
+                return
+            end
+            box.dragging  = true
+            box.dragStart = input.Position
+            box.startPos  = frame.Position
+            box.startAbsPos = frame.AbsolutePosition
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    box.dragging = false
+                end
+            end)
+        end
+    end)
+
+    frame.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+            box.dragInput = input
+        end
+    end)
+
+    box.inputChangedConn = UserInputService.InputChanged:Connect(function(input)
+        if box.dragging and input == box.dragInput
+        and not box.isRunning and frame.Parent and box.startAbsPos then
+            local delta = input.Position - box.dragStart
+            local newAbsX = box.startAbsPos.X + delta.X
+            local newAbsY = box.startAbsPos.Y + delta.Y
+            if not getBoxAtPosition(box, newAbsX, newAbsY) then
+                frame.Position = UDim2.new(
+                    box.startPos.X.Scale, box.startPos.X.Offset + delta.X,
+                    box.startPos.Y.Scale, box.startPos.Y.Offset + delta.Y
+                )
+            end
+        end
+    end)
+
+    table.insert(boxes, box)
+    return box
+end
+
+-- ═══════════ الحلقة المشتركة لكل المربعات ═══════════
+local function startGlobalClickLoop()
+    if globalConn then return end
+    globalConn = RunService.Heartbeat:Connect(function(dt)
+        if antiBanActive then return end
+
+        local cappedDt = math.min(dt, MAX_DT)
+
+        for i = 1, #boxes do
+            local box = boxes[i]
+            if box and box.isRunning and box.frame and box.frame.Parent then
+                pcall(function()
+                    local pos  = box.frame.AbsolutePosition
+                    local size = box.frame.AbsoluteSize
+                    local tx   = pos.X + size.X / 2
+                    local ty   = pos.Y + size.Y / 2
+
+                    local blocked = isOverBlockedGuiAt(tx, ty)
+                    if blocked ~= box.paused then
+                        box.paused = blocked
+                        updateStatus()
+                    end
+
+                    if blocked then
+                        box.acc = 0
+                        return
+                    end
+
+                    box.acc = box.acc + cappedDt * CPS
+
+                    local safety = 0
+                    while box.acc >= 1 and safety < MAX_PER_FRAME do
+                        box.acc = box.acc - 1
+                        safety = safety + 1
+                        performClick(tx, ty)
+                    end
+                end)
+            end
+        end
+    end)
+end
+
+-- ═══════════ تشغيل/إيقاف مربع ═══════════
+local function startBox(box)
+    if not box or box.isRunning or antiBanActive then return end
+
+    box.isRunning = true
+    box.dragging  = false
+    box.paused    = false
+    box.acc       = 0
+
+    TweenService:Create(box.frame, TweenInfo.new(0.25), {
+        BackgroundColor3 = GREEN_ON
+    }):Play()
+    TweenService:Create(box.stroke, TweenInfo.new(0.25), {
+        Color = GREEN_STROKE, Transparency = 0, Thickness = 2.5
+    }):Play()
+
+    box.pulseRing.Visible = true
+
+    startGlobalClickLoop()
+end
+
+local function stopBox(box)
+    if not box or not box.isRunning then return end
+    box.isRunning = false
+    box.paused = false
+    box.acc = 0
+
+    TweenService:Create(box.frame, TweenInfo.new(0.25), {
+        BackgroundColor3 = RED_OFF
+    }):Play()
+    TweenService:Create(box.stroke, TweenInfo.new(0.25), {
+        Color = RED_STROKE, Transparency = 0.15, Thickness = 2
+    }):Play()
+    box.pulseRing.Visible = false
+end
+
+-- ═══════════ تحديث الأزرار ═══════════
+local function updateToggleButtons()
+    for i = 1, MAX_BOXES do
+        local btn = ToggleButtons[i]
+        local stroke = ToggleButtonStrokes[i]
+        local box = boxes[i]
+
+        if box then
+            btn.Visible = true
+            if antiBanActive then
+                btn.Text = "⚠  محظور " .. i
+                TweenService:Create(btn, TweenInfo.new(0.15), {
+                    BackgroundColor3 = PANEL_OFF, TextColor3 = TEXT_DIM
+                }):Play()
+                TweenService:Create(stroke, TweenInfo.new(0.15), {
+                    Color = STROKE_COL, Transparency = 0.85
+                }):Play()
+            elseif box.isRunning then
+                btn.Text = "■  إيقاف " .. i
+                TweenService:Create(btn, TweenInfo.new(0.15), {
+                    BackgroundColor3 = GREEN_ON, TextColor3 = TEXT_WHITE
+                }):Play()
+                TweenService:Create(stroke, TweenInfo.new(0.15), {
+                    Color = GREEN_STROKE, Transparency = 0.05
+                }):Play()
+            else
+                btn.Text = "▶  تشغيل " .. i
+                TweenService:Create(btn, TweenInfo.new(0.15), {
+                    BackgroundColor3 = PANEL, TextColor3 = TEXT
+                }):Play()
+                TweenService:Create(stroke, TweenInfo.new(0.15), {
+                    Color = STROKE_COL, Transparency = 0.6
+                }):Play()
+            end
+        else
+            btn.Visible = false
+        end
+    end
+end
+
+local function updateControlButtons()
+    if #boxes >= MAX_BOXES then
+        TweenService:Create(AddBtn, TweenInfo.new(0.15), {
+            BackgroundColor3 = PANEL_OFF, TextColor3 = TEXT_DIM
+        }):Play()
+        TweenService:Create(AddStroke, TweenInfo.new(0.15), {Transparency = 0.85}):Play()
+    else
+        TweenService:Create(AddBtn, TweenInfo.new(0.15), {
+            BackgroundColor3 = PANEL, TextColor3 = TEXT
+        }):Play()
+        TweenService:Create(AddStroke, TweenInfo.new(0.15), {Transparency = 0.6}):Play()
+    end
+
+    if #boxes <= MIN_BOXES then
+        TweenService:Create(RemoveBtn, TweenInfo.new(0.15), {
+            BackgroundColor3 = PANEL_OFF, TextColor3 = TEXT_DIM
+        }):Play()
+        TweenService:Create(RemoveStroke, TweenInfo.new(0.15), {Transparency = 0.85}):Play()
+    else
+        TweenService:Create(RemoveBtn, TweenInfo.new(0.15), {
+            BackgroundColor3 = PANEL, TextColor3 = TEXT
+        }):Play()
+        TweenService:Create(RemoveStroke, TweenInfo.new(0.15), {Transparency = 0.6}):Play()
+    end
+end
+
+-- ═══════════ إضافة/إزالة/تبديل ═══════════
+local function toggleBox(i)
+    if antiBanActive then return end
+    local box = boxes[i]
+    if not box then return end
+    if box.isRunning then stopBox(box) else startBox(box) end
+    updateToggleButtons()
+    updateStatus()
+end
+
+local function addBox()
+    if #boxes >= MAX_BOXES or antiBanActive then return end
+    local idx = #boxes + 1
+    createBox(idx)
+    updateToggleButtons()
+    updateControlButtons()
+    updateStatus()
+    local btn = ToggleButtons[idx]
+    if btn then
+        btn.Size = UDim2.new(0, 110, 0, 34)
+        TweenService:Create(btn,
+            TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+            {Size = UDim2.new(0, 137, 0, 44)}):Play()
+    end
+end
+
+local function removeBox()
+    if #boxes <= MIN_BOXES then return end
+    local box = boxes[#boxes]
+    if not box then return end
+    stopBox(box)
+    disconnectBoxConnections(box)
+    if box.frame then box.frame:Destroy() end
+    table.remove(boxes)
+    updateToggleButtons()
+    updateControlButtons()
+    updateStatus()
+end
+
+local function resetAll()
+    for i = #boxes, 2, -1 do
+        local box = boxes[i]
+        if box then
+            stopBox(box)
+            disconnectBoxConnections(box)
+            if box.frame then box.frame:Destroy() end
+            table.remove(boxes, i)
+        end
+    end
+    local first = boxes[1]
+    if first then
+        stopBox(first)
+        first.frame.Position = BOX1_POS
+        first.frame.Size = UDim2.new(0, BOX_SIZE, 0, BOX_SIZE)
+    end
+    CPS = DEFAULT_CPS
+    CPSInput.Text = tostring(DEFAULT_CPS)
+
+    updateToggleButtons()
+    updateControlButtons()
+    updateStatus()
+
+    TweenService:Create(Main,
+        TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        {Position = DEFAULT_POS, Size = UDim2.new(0, 310, 0, 230)}):Play()
+
+    if MiniIcon.Visible then
+        MiniIcon.Visible = false
+        Main.Visible = true
+    end
+end
+
+-- ═══════════ نظام الحماية من الباند ═══════════
+local function triggerAntiBan(reason)
+    if antiBanActive then return end
+    antiBanActive = true
+    antiBanEndTime = os.clock() + ANTI_BAN_DURATION
+
+    for _, box in ipairs(boxes) do
+        if box.isRunning then stopBox(box) end
+    end
+
+    updateToggleButtons()
+    updateControlButtons()
+    updateStatus()
+
+    AntiBanOverlay.Visible = true
+    AntiBanOverlay.BackgroundTransparency = 1
+    AntiBanFrame.Visible = true
+    AntiBanFrame.Position = UDim2.new(0.5, -200, 0.5, -70)
+    AntiBanFrame.BackgroundTransparency = 1
+    AntiBanStroke.Transparency = 1
+    AntiBanIcon.TextTransparency = 1
+    AntiBanTitle.TextTransparency = 1
+    AntiBanMessage.TextTransparency = 1
+    AntiBanCountdown.TextTransparency = 1
+
+    TweenService:Create(AntiBanOverlay, TweenInfo.new(0.3), {BackgroundTransparency = 0.5}):Play()
+    TweenService:Create(AntiBanFrame, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Position = UDim2.new(0.5, -200, 0.5, -90),
+        BackgroundTransparency = 0
+    }):Play()
+    TweenService:Create(AntiBanStroke, TweenInfo.new(0.3), {Transparency = 0}):Play()
+    TweenService:Create(AntiBanIcon, TweenInfo.new(0.3), {TextTransparency = 0}):Play()
+    TweenService:Create(AntiBanTitle, TweenInfo.new(0.3), {TextTransparency = 0}):Play()
+    TweenService:Create(AntiBanMessage, TweenInfo.new(0.3), {TextTransparency = 0}):Play()
+    TweenService:Create(AntiBanCountdown, TweenInfo.new(0.3), {TextTransparency = 0}):Play()
+
+    task.spawn(function()
+        while antiBanActive do
+            TweenService:Create(AntiBanStroke,
+                TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Yoyo),
+                {Transparency = 0.5}):Play()
+            task.wait(0.5)
+        end
+    end)
+
+    task.spawn(function()
+        while antiBanActive do
+            local remaining = math.max(0, math.ceil(antiBanEndTime - os.clock()))
+            AntiBanCountdown.Text = string.format("⏱ المتبقي: %d ثانية", remaining)
+            if remaining <= 0 then break end
+            task.wait(1)
+        end
+        antiBanActive = false
+        TweenService:Create(AntiBanFrame, TweenInfo.new(0.3), {
+            Position = UDim2.new(0.5, -200, 0.5, -70),
+            BackgroundTransparency = 1
+        }):Play()
+        TweenService:Create(AntiBanOverlay, TweenInfo.new(0.3), {BackgroundTransparency = 1}):Play()
+        TweenService:Create(AntiBanStroke, TweenInfo.new(0.3), {Transparency = 1}):Play()
+        TweenService:Create(AntiBanIcon, TweenInfo.new(0.3), {TextTransparency = 1}):Play()
+        TweenService:Create(AntiBanTitle, TweenInfo.new(0.3), {TextTransparency = 1}):Play()
+        TweenService:Create(AntiBanMessage, TweenInfo.new(0.3), {TextTransparency = 1}):Play()
+        TweenService:Create(AntiBanCountdown, TweenInfo.new(0.3), {TextTransparency = 1}):Play()
+        task.wait(0.35)
+        AntiBanFrame.Visible = false
+        AntiBanOverlay.Visible = false
+        updateToggleButtons()
+        updateControlButtons()
+        updateStatus()
+    end)
+end
+
+local function setupAntiBanHook()
+    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+        pcall(function()
+            local oldNamecall
+            oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+                local method = getnamecallmethod()
+                if method == "Kick" then
+                    triggerAntiBan("Kick attempt")
+                end
+                return oldNamecall(self, ...)
+            end)
+        end)
+    end
+    Players.PlayerRemoving:Connect(function(plr)
+        if plr == Players.LocalPlayer then
+            triggerAntiBan("PlayerRemoving")
+        end
+    end)
+end
+
+setupAntiBanHook()
+
+-- ═══════════ ربط الأزرار ═══════════
+for i, btn in ipairs(ToggleButtons) do
+    btn.MouseButton1Click:Connect(function() toggleBox(i) end)
+    btn.MouseEnter:Connect(function()
+        local box = boxes[i]
+        if box and not box.isRunning and not antiBanActive then
+            TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = PANEL_HOVER}):Play()
+            TweenService:Create(ToggleButtonStrokes[i], TweenInfo.new(0.15), {Transparency = 0.3}):Play()
+        end
+    end)
+    btn.MouseLeave:Connect(function()
+        local box = boxes[i]
+        if box and not box.isRunning and not antiBanActive then
+            TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = PANEL}):Play()
+            TweenService:Create(ToggleButtonStrokes[i], TweenInfo.new(0.15), {Transparency = 0.6}):Play()
+        end
+    end)
+    btn.MouseButton1Down:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.08), {Size = UDim2.new(0, 131, 0, 40)}):Play()
+    end)
+    btn.MouseButton1Up:Connect(function()
+        TweenService:Create(btn,
+            TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+            {Size = UDim2.new(0, 137, 0, 44)}):Play()
+    end)
+end
+
+AddBtn.MouseButton1Click:Connect(addBox)
+RemoveBtn.MouseButton1Click:Connect(removeBox)
+ResetBtn.MouseButton1Click:Connect(function()
+    resetAll()
+    ResetIcon.Rotation = 0
+    TweenService:Create(ResetIcon,
+        TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        {Rotation = 360}):Play()
+end)
+
+MinimizeBtn.MouseButton1Click:Connect(function()
+    Main.Visible = false
+    Shadow.Visible = false
+    MiniIcon.Visible = true
+    MiniIcon.Size = UDim2.new(0, 32, 0, 32)
+    MiniIcon.Position = UDim2.new(0, 15, 0, 15)
+    TweenService:Create(MiniIcon,
+        TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        {Size = UDim2.new(0, 40, 0, 40)}):Play()
+end)
+
+MiniIcon.MouseButton1Click:Connect(function()
+    MiniIcon.Visible = false
+    Main.Visible = true
+    Shadow.Visible = true
+    Main.Size = UDim2.new(0, 270, 0, 200)
+    Main.Position = UDim2.new(0.5, -135, 0.5, -100)
+    TweenService:Create(Main,
+        TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        {Size = UDim2.new(0, 310, 0, 230), Position = DEFAULT_POS}):Play()
+    TweenService:Create(Shadow,
+        TweenInfo.new(0.3),
+        {Size = UDim2.new(0, 320, 0, 240), Position = DEFAULT_POS + UDim2.new(0, 0, 0, 5)}):Play()
+end)
+
+-- ═══════════ التعامل مع CPS ═══════════
+local function applyCPSFromInput()
+    local num = tonumber(CPSInput.Text)
+
+    if not num or num ~= num or num == math.huge or num == -math.huge then
+        num = CPS
+    end
+
+    num = math.floor(num)
+    if num < MIN_CPS then num = MIN_CPS end
+    if num > MAX_CPS then num = MAX_CPS end
+
+    CPS = num
+    CPSInput.Text = tostring(CPS)
+
+    for _, box in ipairs(boxes) do
+        if box.isRunning then box.acc = 0 end
+    end
+
+    updateStatus()
+end
+
+CPSInput.FocusLost:Connect(function()
+    applyCPSFromInput()
+    TweenService:Create(CPSInputStroke, TweenInfo.new(0.15), {Transparency = 0.75}):Play()
+end)
+
+CPSInput.Focused:Connect(function()
+    TweenService:Create(CPSInputStroke, TweenInfo.new(0.15), {Transparency = 0.2, Color = ACCENT}):Play()
+end)
+
+-- ═══════════ تأثيرات الأزرار ═══════════
+local function addHover(btn, stroke)
+    btn.MouseEnter:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = PANEL_HOVER}):Play()
+        TweenService:Create(stroke, TweenInfo.new(0.15), {Transparency = 0.3}):Play()
+    end)
+    btn.MouseLeave:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = PANEL}):Play()
+        TweenService:Create(stroke, TweenInfo.new(0.15), {Transparency = 0.6}):Play()
+    end)
+end
+
+addHover(MinimizeBtn, MinBtnStroke)
+addHover(ResetBtn, ResetStroke)
+addHover(AddBtn, AddStroke)
+addHover(RemoveBtn, RemoveStroke)
+
+MiniIcon.MouseEnter:Connect(function()
+    TweenService:Create(MiniIconStroke, TweenInfo.new(0.15), {Transparency = 0.1}):Play()
+end)
+MiniIcon.MouseLeave:Connect(function()
+    TweenService:Create(MiniIconStroke, TweenInfo.new(0.15), {Transparency = 0.5}):Play()
+end)
+
+-- ═══════════ إنشاء أول مربع + بدء الحلقة المشتركة ═══════════
+createBox(1)
+updateToggleButtons()
+updateControlButtons()
+updateStatus()
+startGlobalClickLoop()
+
+-- ═══════════ هالة المربعات ═══════════
+task.spawn(function()
+    while FollowerGui.Parent do
+        local t = os.clock()
+        for _, box in ipairs(boxes) do
+            if box.isRunning and box.frame.Parent then
+                box.pulseRing.Visible = true
+                local p = (t % 0.9) / 0.9
+                local expand = p * 26
+                box.pulseRing.Size = UDim2.new(0, BOX_SIZE + expand, 0, BOX_SIZE + expand)
+                box.pulseRing.Position = UDim2.new(0, -expand / 2, 0, -expand / 2)
+                box.pulseStroke.Transparency = 0.15 + p * 0.85
+            else
+                box.pulseRing.Visible = false
+            end
+        end
+        task.wait(0.03)
+    end
+end)
+
+-- ═══════════ أنميشن البداية ═══════════
+Main.Position = UDim2.new(0.5, -155, 0.5, -85)
+Main.BackgroundTransparency = 1
+MainStroke.Transparency = 1
+Shadow.Position = UDim2.new(0.5, -160, 0.5, -105)
+Shadow.BackgroundTransparency = 1
+
+TweenService:Create(Main,
+    TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+    {Position = DEFAULT_POS, BackgroundTransparency = 0}):Play()
+TweenService:Create(MainStroke, TweenInfo.new(0.45), {Transparency = 0.65}):Play()
+TweenService:Create(Shadow,
+    TweenInfo.new(0.45), {BackgroundTransparency = 0.6}):Play()
+
+print("[y3z] النسخة العربية v15 جاهزة ✔ | مربعان يعملان معاً | بدون مفتاح")
